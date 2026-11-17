@@ -420,6 +420,9 @@ async def get_coauthor_pair(
         "`first`·`corresponding`·`participant` 세 가지이고 `corresponding`은 공동 교신저자를 포함합니다. "
         "둘 다 보내면 둘 다 만족하는 논문입니다. 역할을 알 수 없는 논문은 역할 필터에 걸리지 않습니다\n"
         "- `paper_type`: 08-02와 같습니다('학술 저널'|'박사학위 논문'|'석사학위 논문', null·'전체'면 필터 없음)\n"
+        "- `year_start`·`year_end`(발행 연도 범위, 양 끝 포함)·`kci`·`sci`: 08-02와 같은 이름·의미입니다. "
+        "연도 범위를 주면 발행연도를 모르는 논문은 빠집니다\n"
+        "- 모든 필터는 함께 적용됩니다(AND)\n"
         "- `total`은 필터 적용 후 건수, 함께 쓴 논문이 없으면 `items: []`\n\n"
         "합쳐져 없어진 옛 ID로 요청하면 남은 연구자로 응답합니다.\n\n"
         "**400** — 두 ID가 같은 연구자 · **404** — 없는 researcher_id 또는 coauthor_id"
@@ -436,6 +439,10 @@ async def get_coauthored_papers(
         None, description="공저자의 역할: first=제1저자 | corresponding=교신저자(공동 교신 포함) | participant=참여저자"
     ),
     paper_type: Optional[str] = Query(None, description="'학술 저널'|'박사학위 논문'|'석사학위 논문'. null·'전체'면 필터 없음"),
+    year_start: Optional[int] = Query(None, description="발행 연도 범위 시작(포함). 예: 2023. null이면 하한 없음"),
+    year_end: Optional[int] = Query(None, description="발행 연도 범위 끝(포함). 예: 2025. null이면 상한 없음"),
+    kci: Optional[bool] = Query(None, description="true면 KCI 등재 논문만, false면 비등재만. null이면 전체"),
+    sci: Optional[bool] = Query(None, description="true면 SCI 계열 논문만, false면 그 외만. null이면 전체"),
     page: int = Query(1, ge=1),
     size: int = Query(6, ge=1, le=100, description="한 번에 반환할 논문 수"),
     current_user: Optional[User] = Depends(get_current_user_optional),
@@ -452,6 +459,10 @@ async def get_coauthored_papers(
         researcher_role=researcher_role,
         coauthor_role=coauthor_role,
         paper_type=paper_type,
+        year_start=year_start,
+        year_end=year_end,
+        kci=kci,
+        sci=sci,
         user_id=current_user.id if current_user else None,
     )
     return success_response(data=result, message="coauthored papers loaded")

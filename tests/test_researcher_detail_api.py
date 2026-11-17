@@ -45,6 +45,9 @@ def test_공저자_페이지_엔드포인트와_필터():
     papers = summary + "/papers"
     assert summary in registered and papers in registered
     params = {p["name"] for p in registered[papers]["get"]["parameters"]}
-    assert {"sort", "researcher_role", "coauthor_role", "paper_type", "page", "size"} <= params
+    assert {
+        "sort", "researcher_role", "coauthor_role", "paper_type",
+        "year_start", "year_end", "kci", "sci", "page", "size",
+    } <= params
     for path in (summary, papers):
         assert {"400", "404"} <= set(registered[path]["get"]["responses"])
