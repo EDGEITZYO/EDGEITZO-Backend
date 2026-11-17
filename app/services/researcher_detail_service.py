@@ -754,13 +754,19 @@ async def get_coauthored_papers(
     researcher_role: Optional[AuthorRoleFilter] = None,
     coauthor_role: Optional[AuthorRoleFilter] = None,
     paper_type: Optional[str] = None,
+    year_start: Optional[int] = None,
+    year_end: Optional[int] = None,
+    kci: Optional[bool] = None,
+    sci: Optional[bool] = None,
     user_id: Optional[UUID] = None,
 ) -> CoauthoredPaperListResponse:
-    """함께 작성한 논문 목록. 정렬·논문 유형은 연구자 논문 리스트(08-02)와 같은 함수를 쓴다."""
+    """함께 작성한 논문 목록. 정렬·필터(연도 범위·논문 유형·KCI·SCI)는 연구자 논문 리스트(08-02)와 같은 함수를 쓴다."""
     researcher = await get_profile(db, researcher_id)
     coauthor = await get_profile(db, coauthor_id)
     rows = await fetch_paper_rows(db, researcher_id, coauthor_id=coauthor_id)
-    rows = apply_filters(rows, paper_type=paper_type)
+    rows = apply_filters(
+        rows, year_start=year_start, year_end=year_end, paper_type=paper_type, kci=kci, sci=sci
+    )
     roles = await _pair_roles(db, rows, researcher, coauthor)
     rows = [
         r
