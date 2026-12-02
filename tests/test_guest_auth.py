@@ -276,3 +276,70 @@ def test_llm_routes_have_rate_limit_dependency():
             if any(d.call is rate_limit.limit_llm_calls for d in route.dependant.dependencies):
                 found.add(route.path)
     assert found == llm_paths
+
+
+# ── 옵셔널 인증: access 만료 시 refresh 쿠키로 사용자 식별 (2026-12-03) ──
+from app.core import deps as _deps
+
+
+def _decode_or_none(token: str):
+    # 실제 decode_token처럼 만료·위조면 None (블랙리스트 Redis 조회만 뺐다)
+    try:
+        return _decode(token)
+    except jwt.InvalidTokenError:
+        return None
+
+
+def _optional_request(cookies: dict) -> Request:
+    cookie = "; ".join(f"{k}={v}" for k, v in cookies.items())
+    headers = [(b"cookie", cookie.encode())] if cookie else []
+    return Request({"type": "http", "method": "POST", "path": "/", "headers": headers, "query_string": b""})
+
+
+def _run_optional(monkeypatch, cookies: dict):
+    async def _get_user(db, user_id):
+        return User(id=user_id, email="m@example.com", is_guest=False)
+
+    monkeypatch.setattr(_deps, "get_user_by_id", _get_user)
+    monkeypatch.setattr(_deps, "decode_token", _decode_or_none)
+    return asyncio.run(_deps.get_current_user_optional(_optional_request(cookies), None, None))
+
+
+def _expired_access(user_id: str) -> str:
+    return jwt.encode(
+        {"sub": user_id, "exp": int(time.time()) - 60, "type": "access", "jti": str(uuid.uuid4())},
+        settings.jwt_secret_key, algorithm="HS256",
+    )
+
+
+def test_optional_auth_uses_valid_access_token(monkeypatch):
+    uid = str(uuid.uuid4())
+    user = _run_optional(monkeypatch, {"access_token": create_access_token(uid)})
+    assert str(user.id) == uid
+
+
+def test_optional_auth_falls_back_to_refresh_cookie_when_access_expired(monkeypatch):
+    uid = str(uuid.uuid4())
+    user = _run_optional(monkeypatch, {"access_token": _expired_access(uid), "refresh_token": create_refresh_token(uid)})
+    assert user is not None and str(user.id) == uid
+
+
+def test_optional_auth_falls_back_when_access_cookie_dropped(monkeypatch):
+    uid = str(uuid.uuid4())
+    user = _run_optional(monkeypatch, {"refresh_token": create_refresh_token(uid)})
+    assert user is not None and str(user.id) == uid
+
+
+def test_optional_auth_rejects_access_token_in_refresh_slot(monkeypatch):
+    uid = str(uuid.uuid4())
+    assert _run_optional(monkeypatch, {"refresh_token": create_access_token(uid)}) is None
+
+
+def test_optional_auth_without_tokens_is_anonymous(monkeypatch):
+    assert _run_optional(monkeypatch, {}) is None
+
+
+def test_optional_auth_ignores_guest_refresh_after_demo(monkeypatch):
+    monkeypatch.setattr(settings, "demo_mode", False)
+    uid = str(uuid.uuid4())
+    assert _run_optional(monkeypatch, {"refresh_token": create_refresh_token(uid, guest=True)}) is None
