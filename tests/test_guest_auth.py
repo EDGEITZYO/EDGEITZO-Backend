@@ -343,3 +343,37 @@ def test_optional_auth_ignores_guest_refresh_after_demo(monkeypatch):
     monkeypatch.setattr(settings, "demo_mode", False)
     uid = str(uuid.uuid4())
     assert _run_optional(monkeypatch, {"refresh_token": create_refresh_token(uid, guest=True)}) is None
+
+
+# ── LLM 호출 제한: access 만료 시 refresh 쿠키로 사용자 식별 (2026-12-03) ──
+
+def _cookie_request(cookies: dict, xff: str = "203.0.113.9") -> Request:
+    cookie = "; ".join(f"{k}={v}" for k, v in cookies.items())
+    return _request({"X-Forwarded-For": xff, "Cookie": cookie})
+
+
+def test_llm_limit_skips_member_with_expired_access_but_valid_refresh(monkeypatch, fake_redis):
+    monkeypatch.setattr(settings, "demo_mode", True)
+    monkeypatch.setattr(settings, "anon_llm_rate_limit_per_ip", 1)
+    monkeypatch.setattr(rate_limit, "decode_token", _decode_or_none)
+    uid = str(uuid.uuid4())
+    cookies = {"access_token": _expired_access(uid), "refresh_token": create_refresh_token(uid)}
+
+    for _ in range(5):
+        _run(rate_limit.limit_llm_calls(_cookie_request(cookies), None))
+    assert fake_redis.store == {}
+
+
+def test_llm_limit_counts_guest_refresh_by_user(monkeypatch, fake_redis):
+    monkeypatch.setattr(settings, "demo_mode", True)
+    monkeypatch.setattr(rate_limit, "decode_token", _decode_or_none)
+    gid = str(uuid.uuid4())
+    _run(rate_limit.limit_llm_calls(_cookie_request({"refresh_token": create_refresh_token(gid, guest=True)}), None))
+    assert set(fake_redis.store) == {rate_limit.llm_guest_key(gid)}
+
+
+def test_llm_limit_ignores_access_token_in_refresh_slot(monkeypatch, fake_redis):
+    monkeypatch.setattr(settings, "demo_mode", True)
+    monkeypatch.setattr(rate_limit, "decode_token", _decode_or_none)
+    _run(rate_limit.limit_llm_calls(_cookie_request({"refresh_token": create_access_token(str(uuid.uuid4()))}), None))
+    assert set(fake_redis.store) == {rate_limit.llm_ip_key("203.0.113.9")}
