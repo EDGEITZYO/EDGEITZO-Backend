@@ -85,18 +85,29 @@ async def limit_guest_issue(request: Request) -> None:
         _raise_too_many(retry_after, "게스트 발급 요청이 너무 많습니다. 잠시 후 다시 시도해주세요")
 
 
+def _payload_of(token: Optional[str], token_type: str) -> Optional[dict]:
+    payload = decode_token(token) if token else None  # 서명·만료·블랙리스트 검사 포함
+    if payload and payload.get("type") == token_type and payload.get("sub"):
+        return payload
+    return None
+
+
 async def limit_llm_calls(
     request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
 ) -> None:
     """검색/LLM 호출 API용. 토큰의 guest 클레임으로 게스트를 가린다(DB 조회 없음).
-    만료·위조 토큰은 토큰 없음과 같이 IP 기준으로 센다."""
+    만료·위조 토큰은 토큰 없음과 같이 IP 기준으로 센다.
+
+    access 토큰(30분)이 만료됐으면 refresh_token 쿠키로 사용자를 알아본다 — get_current_user_optional과
+    같은 규칙(2026-12-03). 빠뜨리면 회원도 IP 기준으로 세는데, Nginx 뒤라 비로그인 요청이 전부 같은
+    IP로 묶여 있어 그 공용 카운터가 차면 한도 예외 계정까지 429를 받는다."""
     if not settings.demo_mode:
         return
 
     token = request.cookies.get("access_token") or (credentials.credentials if credentials else None)
-    payload = decode_token(token) if token else None
-    if payload and payload.get("type") == "access" and payload.get("sub"):
+    payload = _payload_of(token, "access") or _payload_of(request.cookies.get("refresh_token"), "refresh")
+    if payload:
         if not payload.get("guest"):
             return  # 회원은 제한하지 않는다
         key, limit = llm_guest_key(payload["sub"]), settings.guest_llm_rate_limit
