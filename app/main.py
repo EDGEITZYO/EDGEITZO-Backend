@@ -70,6 +70,24 @@ async def startup_check_chromadb():
     logger.warning("ChromaDB 연결 불가 — 앱은 계속 시작합니다")
 
 
+_warmup_task: asyncio.Task | None = None
+
+
+@app.on_event("startup")
+async def startup_warmup():
+    # 첫 검색 지연 제거 — 요청 처리를 막지 않는 백그라운드 예열 (app/core/warmup.py)
+    global _warmup_task
+    from app.core.warmup import start_warmup
+
+    _warmup_task = start_warmup()
+
+
+@app.on_event("shutdown")
+async def shutdown_warmup():
+    if _warmup_task is not None:
+        _warmup_task.cancel()
+
+
 @app.get("/")
 def root():
     return success_response(
