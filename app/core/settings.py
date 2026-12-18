@@ -71,6 +71,10 @@ class Settings(BaseSettings):
     # 데모(심사·투표) 기간 게스트 체험 — false면 게스트 발급·게스트/비로그인 호출 제한이
     # 전부 꺼지고 기존 동작과 완전히 같아진다.
     demo_mode: bool = False
+    # 서버 시작 직후 검색 모델·색인·연결을 미리 올린다(app.core.warmup). 끄면 기존처럼 첫 요청에서 올린다.
+    warmup_enabled: bool = True
+    # 예열 뒤 이 간격(초)마다 가벼운 임베딩·연결 확인을 돌려 모델이 스왑으로 밀려나지 않게 한다. 0이면 끈다.
+    warmup_keepalive_seconds: int = 300
     # 게스트 refresh 토큰(및 쿠키) 만료. access 토큰은 회원과 같은 jwt_access_expire_minutes.
     guest_token_expire_days: int = 30
     # rate limit 카운터 전용 Redis DB

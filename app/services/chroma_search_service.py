@@ -15,6 +15,7 @@ import json
 import logging
 import pickle
 import re
+import threading
 from pathlib import Path
 from typing import Optional
 
@@ -202,11 +203,18 @@ class ChromaSearchService:
         self._bm25: Optional[BM25Okapi] = None
         self._sentence_cache: dict[str, tuple[list[str], np.ndarray]] = {}
         self._ready = False
+        # 시작 직후 예열(app.core.warmup)과 첫 검색이 겹쳐도 초기화는 한 번만 한다.
+        self._init_lock = threading.Lock()
 
     def _init(self) -> None:
         if self._ready:
             return
+        with self._init_lock:
+            if self._ready:
+                return
+            self._init_unlocked()
 
+    def _init_unlocked(self) -> None:
         self._paper_index, self._papers = _load_papers()
 
         tokenized = [_tokenize(_paper_to_bm25_text(p)) for p in self._papers]

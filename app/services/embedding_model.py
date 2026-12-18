@@ -5,15 +5,21 @@
 """
 from __future__ import annotations
 
+import threading
+
 from sentence_transformers import SentenceTransformer
 
 MODEL_NAME = "dragonkue/BGE-m3-ko"
 
 _model: SentenceTransformer | None = None
+# 서버 시작 직후 예열(app.core.warmup)과 첫 요청이 동시에 들어와도 모델을 두 번 올리지 않게 한다.
+_lock = threading.Lock()
 
 
 def get_bge_model() -> SentenceTransformer:
     global _model
     if _model is None:
-        _model = SentenceTransformer(MODEL_NAME, device="cpu")
+        with _lock:
+            if _model is None:
+                _model = SentenceTransformer(MODEL_NAME, device="cpu")
     return _model
